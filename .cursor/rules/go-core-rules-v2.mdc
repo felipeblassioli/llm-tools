@@ -1,0 +1,240 @@
+---
+description: Go core rules v2 for clarity, simplicity, correctness, performance, and observability (Google Go Style + Effective Go + Practical Go + High Performance Go)
+globs: *.go
+alwaysApply: false
+---
+
+# Go Core Rules v2 — clear · simple · correct · observable · measurable
+
+Opinionated baseline for production Go.
+
+Primary objective: **optimize for readers** (including future you) while keeping APIs correct, testable, and operable.
+
+## 0. How to use
+
+* These rules apply to **new code** and **touched code**. Do not churn untouched code only for stylistic alignment.
+* Prefer **stdlib** and idioms before adding dependencies.
+* If a rule conflicts with `gofmt`, `goimports`, or the Go tooling ecosystem, the tooling wins.
+
+## 1. Formatting and layout
+
+* **Always run `gofmt`** (and `gofmt -s`) on every change.
+* Do **not** hand-align fields/columns; let tooling decide.
+* Avoid line-breaks that exist only to satisfy line length. Break lines by **semantic grouping**, not by “max chars”.
+* Do not split `if` conditions across lines; restructure into guard clauses or precomputed booleans.
+* Avoid inline comments on function arguments. Prefer:
+
+  * an **options struct**, or
+  * a well-named local variable, or
+  * improved doc comments.
+
+## 2. Naming and packages
+
+### 2.1 Package names
+
+* Package names are **lowercase, single-word**, no underscores, no `MixedCaps`.
+* Design exported identifiers assuming callers will read `pkg.Name`:
+
+  * avoid stutter (`bufio.Reader`, not `bufio.BufReader`),
+  * avoid “context words” already implied by the package.
+* Avoid grab-bag packages (`util`, `utils`, `helpers`, `common`, `base`). If you are tempted:
+
+  * move helpers **into the caller package**, even if this means **small duplication**,
+  * or split into **multiple focused packages**.
+
+### 2.2 Identifiers
+
+* **No `Get` prefix** for accessors (use `Owner()`, not `GetOwner()`).
+* Use `MixedCaps` / `mixedCaps` for multiword names; no underscores.
+* Initialisms match prose case (`ID`, `URL`, `JSON`; `gRPC` unexported, `GRPC` exported).
+* Receiver names:
+
+  * 1–2 letters, derived from type, consistent for that type.
+* Name scope rule:
+
+  * small scope → short names are fine (`i`, `n`, `s`),
+  * large scope → names must carry meaning.
+
+## 3. Types, zero values, and method receivers
+
+* **Zero values are first-class**: prefer APIs that behave sensibly after `var t T`.
+* Do not return **pointers to interfaces**. Return the interface.
+* **Avoid typed-nil traps**:
+
+  * If your function returns an interface, ensure you `return nil` explicitly on failure.
+
+### 3.1 Pointer vs value receivers
+
+Pick for correctness/readability first; optimize only with evidence.
+
+* Use a **pointer receiver** when:
+
+  * method mutates receiver,
+  * receiver contains non-copy-safe fields (e.g., `sync.Mutex`),
+  * receiver is “large” enough that copying harms clarity or performance,
+  * you must share state across calls.
+* Use a **value receiver** when:
+
+  * the type is a small value type, immutable in intent,
+  * the receiver is a map, function, or channel (already reference-like),
+  * the receiver is a slice and the method does not reslice/reallocate.
+* Keep receiver form **consistent** across methods on the same type.
+* When in doubt, pick a pointer receiver.
+
+### 3.2 Generics
+
+* Use generics only when they **remove real duplication** without reducing clarity.
+* Avoid generics to create DSLs, especially error-handling/test frameworks that hide failure context.
+* Start concrete; generalize later if multiple instantiations are actually needed.
+
+## 4. Imports
+
+* Import grouping: **stdlib**, **third-party**, **internal** (blank line between groups).
+* Avoid `import .`.
+* Avoid blank imports in library code; keep side-effect imports constrained to `main`.
+
+  * Allowed exceptions: `//go:embed` and project/tooling-enforced edge cases.
+* Rename awkward imports to Go-idiomatic local names (e.g., generated proto packages: `foopb`).
+
+## 5. API design
+
+* Prefer small, stable interfaces; **accept interfaces at use sites**, return concrete types.
+* Constructors:
+
+  * `New(...) (*T, error)` for types that can fail to initialize.
+  * If the package has one primary exported type, constructor is `New`.
+* Optional configuration:
+
+  * prefer **functional options** or an options struct; avoid “constructor explosion”.
+* Don’t hide expensive work:
+
+  * remote/slow operations are named `Fetch`, `Load`, `Compute`, etc.
+
+### 5.1 Synchronous-by-default
+
+* Prefer **synchronous functions** that complete their work before returning.
+* If concurrency is needed, let callers add it explicitly (or provide a clear higher-level API that owns goroutine lifetimes).
+
+## 6. Errors
+
+* Errors are **values**, not control flow.
+* Return `error` as the final return value.
+* Do not `panic` for expected failures.
+
+### 6.1 Error strings and wrapping
+
+* Error strings:
+
+  * do **not** start with a capital letter,
+  * do **not** end with punctuation.
+* Wrap with `%w` when preserving cause; use `errors.Is/As` for checks.
+* Add context where you have it (`fmt.Errorf("decode user %s: %w", id, err)`).
+
+### 6.2 Opacity and contracts
+
+* Keep errors **opaque** at API boundaries:
+
+  * expose **sentinel errors** or **typed errors** when callers must branch,
+  * otherwise treat the error as a message + cause chain.
+
+### 6.3 Logging rule
+
+* **One log per error, at the boundary** (HTTP handler, CLI, worker loop).
+* Internal layers return rich errors; boundary adds structured logging and maps to user-facing codes.
+
+## 7. Concurrency, cancellation, and resource ownership
+
+* Every blocking/IO/remote call takes `ctx context.Context` as the **first parameter**.
+* Do not store `context.Context` in structs.
+* Never leak goroutines:
+
+  * each goroutine has a defined lifetime tied to `ctx.Done()`, channel close, or a `WaitGroup/errgroup`.
+* Prefer `errgroup.Group` for sibling goroutines and cancellation-on-first-error.
+* Channels:
+
+  * use channels for **coordination/ownership transfer**, not generic queues,
+  * document ownership: who sends, who receives, who closes.
+* Prefer `sync.Mutex` over `sync.RWMutex` unless read dominance is proven.
+
+## 8. IO, allocation, and performance (measure, then change)
+
+* **Profile before optimizing**; benchmark changes with `go test -bench` and track allocs (`-benchmem`).
+* Do not force allocations onto callers:
+
+  * prefer APIs that accept caller-provided buffers where appropriate.
+* Preallocate when length is known (`make([]T, 0, n)` or `make([]T, n)` depending on fill pattern).
+* Avoid unnecessary `[]byte` ⇄ `string` conversions; pick one representation per value.
+* Prefer `strings.Builder` / `bytes.Buffer` for concatenation in hot paths.
+* `sync.Pool` is **not** a cache; do not put correctness-critical objects in it.
+
+### 8.1 Operational profiling hooks
+
+* Prefer `net/http/pprof` for on-demand profiling in services.
+* Do not expose `/debug/pprof` on public listeners; gate it behind auth, internal-only listeners, or separate ports.
+
+## 9. Documentation and comments
+
+* Every exported identifier has a doc comment starting with its name (`Foo ...`).
+* Comments explain **why**, not line-by-line what.
+* Prefer examples in `*_test.go` for usage and edge cases.
+
+## 10. Testing
+
+* Table-driven tests + subtests are the default.
+* Keep fakes/stubs minimal and named by behavior (`AlwaysDeclines`, `SlowClock`).
+* Prefer testing **state/outcomes** over interactions.
+* Use fuzz tests for parsers/validators.
+* Benchmarks:
+
+  * use realistic inputs,
+  * include `b.ReportAllocs()`,
+  * isolate IO.
+
+## 11. Common foot-guns
+
+* **Shadowing**: Avoid accidental `:=`.
+  ```go
+  x, err := foo()
+  // ...
+  if condition {
+      x, err := bar() // BAD: shadows outer x
+      x, err = bar()  // GOOD: updates outer x
+  }
+  ```
+
+* **Loop Capture**: Copy vars before goroutines.
+  ```go
+  for _, item := range items {
+      item := item // GOOD: copy for closure
+      go func() { process(item) }()
+  }
+  ```
+
+* **Concurrent Maps**: Not thread-safe. Use `sync.Mutex` or `sync.Map`.
+* **Ignored Errors**: Be explicit.
+  ```go
+  _ = f.Close() // GOOD: explicitly ignored
+  f.Close()     // BAD: implicitly ignored
+  ```
+
+## 12. Tooling and CI gates
+
+* Required:
+
+  * `gofmt -s`
+  * `go test ./...` (and `-race` where feasible)
+  * `go vet ./...`
+  * `staticcheck ./...` (or equivalent)
+  * `govulncheck ./...`
+  * `go mod tidy` (in CI)
+
+## Reviewer checklist (fast)
+
+* Names: no stutter, no `Get*`, initialisms correct.
+* Packages: no `utils/common/base`; helpers live where used.
+* Receivers: consistent pointer/value; typed-nil avoided.
+* Context: first arg; cancellation paths exist.
+* Errors: lower-case messages, `%w` wrapping, `Is/As` checks, no double-logging.
+* Concurrency: goroutines have lifetimes; channels have owners.
+* Perf: allocation-conscious APIs; changes are benchmarked.
+* Docs/tests: exported docs exist; tests are table-driven and readable.

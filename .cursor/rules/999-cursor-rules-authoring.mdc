@@ -1,0 +1,168 @@
+---
+description: Cursor rule authoring: create/update Project Rules (.mdc) with correct frontmatter, scoping, composition, and links
+globs: **/.cursor/rules/**/*.mdc
+alwaysApply: false
+---
+
+# Cursor Project Rules Authoring Guide (MDC) — Cursor v2.2+
+
+Use this rule when asked to **create, update, split, rename, or review** Cursor **Project Rules** stored under `.cursor/rules/`.
+
+## 0) What “good” looks like (quality bar)
+
+Rules must be:
+
+- **Objective**: written like internal engineering docs, not vibes.
+- **Actionable**: explicit “do X, avoid Y, here’s the template.”
+- **Scoped**: narrow topic per rule; avoid “kitchen sink” rules.
+- **Composable**: split big rules and link/include instead of duplicating.
+- **Small**: keep rules **< 500 lines**; split if you exceed that. :contentReference[oaicite:1]{index=1}
+
+(Use the same “structured spec” mindset you use for commands: clear intent, constraints, steps, verification.) 
+
+## 1) Canonical location and formats
+
+- **Project Rules live in**: `.cursor/rules/` and are version-controlled. :contentReference[oaicite:3]{index=3}
+- Cursor documentation and community discussion currently reflect *both*:
+  - `.mdc` rule files (documented on docs.cursor.com), and
+  - a newer “folder + RULE.md” layout (documented on cursor.com) that some users report as inconsistent in practice. Prefer what your repo already uses; if RULE.md is flaky, keep `.mdc` as the stable baseline. :contentReference[oaicite:4]{index=4}
+
+This rule focuses on **`.mdc`** since your repo is already using it.
+
+## 2) Rule types (choose deliberately)
+
+Cursor supports 4 types, controlled via frontmatter fields `description`, `globs`, `alwaysApply`: :contentReference[oaicite:5]{index=5}
+
+1. **Always**
+   - Use for truly global, always-relevant constraints.
+   - `alwaysApply: true`
+2. **Auto Attached**
+   - Use when a file pattern is a reliable proxy for relevance.
+   - `globs: <pattern>` (and `alwaysApply: false`)
+3. **Agent Requested**
+   - Use for situational guidance where the model should decide applicability.
+   - Must have a **high-signal `description`**.
+   - Leave `globs` empty.
+4. **Manual**
+   - Use for “only when explicitly invoked” rules.
+   - Leave `globs` empty; reference explicitly with `@ruleName`. :contentReference[oaicite:6]{index=6}
+
+## 3) Frontmatter: supported fields and safe patterns
+
+### 3.1 Supported keys (use only these)
+
+- `description`: short, high-signal applicability statement.
+- `globs`: optional; attach rule to matching files when referenced.
+- `alwaysApply`: boolean.
+
+### 3.2 Recommended patterns
+
+**Agent Requested (most meta-rules like this one):**
+```md
+---
+description: <When/why this rule matters>
+globs:
+alwaysApply: false
+---
+````
+
+**Auto Attached:**
+
+```md
+---
+description: <What to do when editing X>
+globs: src/**/*.ts, apps/**/project.json
+alwaysApply: false
+---
+```
+
+**Always:**
+
+```md
+---
+description: <Global, always-true constraints>
+globs:
+alwaysApply: true
+---
+```
+
+Guidelines:
+
+* Keep `description` specific enough that the agent can correctly select it.
+* Use **globs** when it reduces context noise (attach only when relevant). ([Cursor Documentation][1])
+
+## 4) Rule body structure (standard template)
+
+Use this structure unless the rule is tiny:
+
+1. **Scope / When to apply**
+2. **Do / Don’t** (bulleted, testable)
+3. **Canonical examples** (short)
+4. **Workflow** (steps the agent should follow)
+5. **Verification** (how to confirm the change is correct)
+6. **Related rules / references** (links)
+
+## 5) Composition and references (the reliable ways)
+
+### 5.1 Include concrete reference files with `@filename`
+
+Rules can include files directly via `@somefile.ts` (or any path) so the agent can mirror real patterns. ([Cursor Documentation][1])
+
+### 5.2 Link to repo files using `mdc:` URLs
+
+Use Markdown links to **include** a file in context:
+
+```md
+See [package.json](mdc:backend/reddit-eval-tool/package.json)
+```
+
+This is an official pattern. ([Cursor Documentation][2])
+
+### 5.3 Link to other rules
+
+Prefer linking rules the same way:
+
+```md
+See [999-mdc-format](mdc:.cursor/rules/999-mdc-format.mdc)
+```
+
+Hard rules:
+
+* Use exactly one `(` and `)` around the `mdc:` target (no double parentheses).
+* Use `mdc:` only for **repo-local paths**, not external URLs.
+
+## 6) Authoring workflow (what to do on each request)
+
+When asked to create/update rules:
+
+1. **Search for overlap** in `.cursor/rules/` and avoid duplicating existing guidance.
+2. Decide the **rule type** (Always / Auto / Agent Requested / Manual).
+3. Write/adjust frontmatter to match the type.
+4. Keep the rule narrowly scoped; split if it grows.
+5. Add at least one **concrete example** or `@file` reference.
+6. Add **verification** steps.
+7. If the repo maintains an index rule (e.g. `010-workflow.mdc`), update it when adding/renaming/removing rule files.
+
+## 7) Repo-specific maintenance hooks
+
+* When a rule is **added/renamed/removed**, update the project’s rule index (if present), e.g. `010-workflow.mdc`.
+* When updating multiple `.mdc` files in one change-set, also review:
+
+  * [999-mdc-format](mdc:.cursor/rules/999-mdc-format.mdc)
+  * and update it if the project’s MDC conventions changed.
+
+## 8) Verification checklist
+
+For each rule change:
+
+* Rule is in `.cursor/rules/**` and has valid frontmatter.
+* Rule type matches intent:
+
+  * Auto Attached rules actually match the target files via `globs`.
+  * Agent Requested rules have a precise `description`.
+* Links:
+
+  * `mdc:` links resolve and don’t use double parentheses.
+  * `@file` references point to real files.
+* Rule stays under the “large rule” threshold; split if approaching 500 lines.
+
